@@ -330,7 +330,7 @@ const unitBoxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
 let phase = 'surface';            // 'surface' -> 'build'
 let isAR = false, inXR = false;
 let ghost = null, ghostPose = null, followSrc = 'mouse', carry = null, spawnBy = null;
-let surfDrag = null, lightDrag = null, forceTouch = false, heightPick = false, floorPick = false, xrFloorKnown = false, play = null;
+let surfDrag = null, lightDrag = null, forceTouch = false, heightPick = false, xrFloorKnown = false, play = null;
 const undoStack = [];
 const mouse = new THREE.Vector2(0, 0);
 const rc = new THREE.Raycaster();
@@ -459,7 +459,7 @@ function surfaceFromDrag(final) {
 function endSurfaceDrag() {
   S.dh = 0; surfaceFromDrag(true); surfDrag = null; surf.visible = true; hasSurface = true; phase = 'build'; reticle.visible = false;
   let msg = 'Surface set – adjust size/rotation in the panel if needed';
-  if (isAR && !S.floorLocked) { S.floorY = surf.position.y; S.floorLocked = true; msg = 'Surface set. Floor remembered at this height – raise the surface to your table with the Height buttons'; }
+  if (isAR && !S.floorLocked) { S.floorY = surf.position.y; S.floorLocked = true; msg = 'Surface set. Floor remembered here. Now raise the plane to your table with the Height buttons'; }
   updateSurfaceViz(); syncAll(); setStatus(); toast(msg);
 }
 function nudgeHeight(dy) {
@@ -472,7 +472,6 @@ function repositionSurface() { if (play) stopPlay(); clearGhost(); phase = 'surf
 /* ============================ INPUT (unified: mouse / controllers / hands / touch) ============================ */
 function selStart(src) {
   if (inXR && panel.visible) { const ph = panelHit(srcRay(src)); if (ph) { if (ph.item) ph.item.fn(src); return true; } }
-  if (floorPick && typeof src === 'number') { floorPick = false; S.floorY = tipPos(src).y; S.floorLocked = true; updateSurfaceViz(); syncAll(); toast('Floor height set'); return true; }
   if (heightPick && typeof src === 'number') { heightPick = false; nudgeHeight(tipPos(src).y - surf.position.y); toast('Surface height set to your hand'); return true; }
   if (phase === 'surface') { beginSurfaceDrag(src); return true; }
   const ray = srcRay(src);
@@ -639,8 +638,8 @@ const PB = [
     { t: () => 'Height  –1 cm', fn: () => nudgeHeight(-0.01) },
     { t: () => 'Height  +2 mm', fn: () => nudgeHeight(0.002) },
     { t: () => 'Height  –2 mm', fn: () => nudgeHeight(-0.002) },
-    { t: () => heightPick ? 'Touch table…' : 'Table = my hand', fn: () => { floorPick = false; heightPick = true; toast('Touch the table with a fingertip / controller, then pinch or pull the trigger'); } },
-    { t: () => floorPick ? 'Touch floor…' : 'Floor = my hand', fn: () => { heightPick = false; floorPick = true; toast('Touch the floor with a fingertip / controller, then pinch or pull the trigger'); } },
+    { t: () => heightPick ? 'Touch table…' : 'Plane = my hand', fn: () => { heightPick = true; toast('Touch the table with a fingertip / controller, then pinch or pull the trigger'); } },
+    { t: () => 'Floor = this height', fn: () => { S.floorY = surf.position.y; S.floorLocked = true; updateSurfaceViz(); syncAll(); toast('Floor set to the current plane height'); } },
     { t: () => 'Re-place surface', fn: () => repositionSurface() },
     { t: () => 'Move panel here', fn: () => summonPanel() } ],
   [ { t: () => play ? 'Stop play' : 'Start play', fn: () => togglePlay() },
@@ -811,9 +810,8 @@ async function startXR(kind) {
       ? { optionalFeatures: ['hit-test', 'dom-overlay', 'hand-tracking', 'local-floor'], domOverlay: { root: overlay } }
       : { optionalFeatures: ['local-floor', 'hand-tracking'] };
     const s = await navigator.xr.requestSession(kind === 'ar' ? 'immersive-ar' : 'immersive-vr', init);
-    let ref = kind === 'ar' ? 'local' : 'local-floor'; xrFloorKnown = kind !== 'ar';
-    if (kind === 'ar' && !s.domOverlayState) { try { await s.requestReferenceSpace('local-floor'); ref = 'local-floor'; xrFloorKnown = true; } catch (e) { } }   // headsets know where the floor is
-    renderer.xr.setReferenceSpaceType(ref);
+    xrFloorKnown = kind !== 'ar';
+    renderer.xr.setReferenceSpaceType(kind === 'ar' ? 'local' : 'local-floor');   // (no awaits between requestSession and setSession, or controllers/hands never connect)
     await renderer.xr.setSession(s);
   } catch (err) { toast('Could not start ' + kind.toUpperCase() + ': ' + (err && err.message || err)); }
 }
@@ -831,7 +829,7 @@ renderer.xr.addEventListener('sessionstart', () => {
 function quickSurfaceVR() { S.dh = 0; setSurface(new THREE.Vector3(0, 0.75, -0.8), 0, 0.9, 0.5); surf.visible = true; hasSurface = true; phase = 'build'; syncAll(); }
 renderer.xr.addEventListener('sessionend', () => {
   inXR = false; isAR = false; scene.background = DESK_BG; renderer.setClearAlpha(1); floor.visible = true; followSrc = 'mouse';
-  exitBtn.style.display = 'none'; heightPick = false; floorPick = false; S.floorY = 0; S.floorLocked = false; floorCatcher.visible = false; updateSurfaceViz(); setShadowRes(2048); panel.visible = false; reticle.visible = false; clearGhost(); if (!hasSurface) { surf.visible = false; phase = 'surface'; } setStatus();
+  exitBtn.style.display = 'none'; heightPick = false; S.floorY = 0; S.floorLocked = false; floorCatcher.visible = false; updateSurfaceViz(); setShadowRes(2048); panel.visible = false; reticle.visible = false; clearGhost(); if (!hasSurface) { surf.visible = false; phase = 'surface'; } setStatus();
 });
 
 /* ============================ FRAME LOOP ============================ */
@@ -927,7 +925,7 @@ slider('Depth', 20, 300, 1, () => S.D * 100, v => setSurface(surf.position, S.ya
 slider('Rotation', -180, 180, 1, () => S.yaw * 180 / Math.PI, v => setSurface(surf.position, v * Math.PI / 180, S.W, S.D), '°');
 slider('Above floor', 0, 150, 0.5, () => Math.max(0, (surf.position.y - S.floorY) * 100), v => nudgeHeight(v / 100 - (surf.position.y - S.floorY)), ' cm');
 btns([['+5 cm', () => nudgeHeight(0.05)], ['–5 cm', () => nudgeHeight(-0.05)], ['+1 cm', () => nudgeHeight(0.01)], ['–1 cm', () => nudgeHeight(-0.01)], ['+2 mm', () => nudgeHeight(0.002)], ['–2 mm', () => nudgeHeight(-0.002)]]);
-btns([['Quick surface', quickSurface], ['Re-place surface', repositionSurface], ['Table = my hand', () => { floorPick = false; heightPick = true; toast('Touch the table, then pinch / pull trigger'); }], ['Floor = my hand', () => { heightPick = false; floorPick = true; toast('Touch the floor, then pinch / pull trigger'); }]]);
+btns([['Quick surface', quickSurface], ['Re-place surface', repositionSurface], ['Plane = my hand', () => { heightPick = true; toast('Touch the table, then pinch / pull trigger'); }], ['Floor = this height', () => { S.floorY = surf.position.y; S.floorLocked = true; updateSurfaceViz(); syncAll(); toast('Floor set to the current plane height'); }]]);
 sec('Bricks (inches)');
 { const r = el('div', 'row'), l = el('label'), c = el('input'); l.textContent = 'Colour'; c.type = 'color'; c.value = '#9a3a25'; c.oninput = () => setBrickColour(c.value); r.append(l, c); body.appendChild(r); }
 num('Length', 'L', 0.125); num('Height', 'H', 0.125); num('Depth + curve', 'D', 0.125); num('Mortar gap', 'gap', 0.0625);
